@@ -1,0 +1,374 @@
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Šachy</title>
+<meta name="claude:search" content="Hratelná šachová hra proti počítači. Hráč klikáním táhne figurkami po šachovnici, hra zná všechna pravidla (rošáda, braní mimochodem, proměna pěšce, mat, pat). Tmavě zelená šachovnice s ovládacími prvky v češtině; obsahuje i tahy zpět a volbu obtížnosti. Anglicky chess game vs computer.">
+<style>
+:root{--bg:#1f2420;--panel:#2a312c;--ink:#eef2ea;--mut:#a9b5a6;--lt:#ebecd0;--dk:#739552;--sel:#f6f669;--acc:#e0b84c}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.4 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;min-height:100vh;display:flex;justify-content:center;padding:12px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+.app{width:min(96vw,560px);display:flex;flex-direction:column;gap:10px}
+h1{margin:0;font-size:22px;letter-spacing:.5px}
+.status{min-height:26px;font-weight:600;color:var(--acc)}
+.boardwrap{position:relative;container-type:inline-size;width:100%}
+.board{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));grid-template-rows:repeat(8,minmax(0,1fr));width:100%;aspect-ratio:1/1;border-radius:6px;overflow:hidden;box-shadow:0 6px 24px #0008;user-select:none}
+.sq{position:relative;display:flex;align-items:center;justify-content:center;cursor:pointer;font-size:9.5cqw;line-height:1;min-width:0;min-height:0;overflow:hidden}
+.sq.l{background:var(--lt)}.sq.d{background:var(--dk)}
+.sq.last::before{content:"";position:absolute;inset:0;background:#f6f66988}
+.sq.sel{background:var(--sel)!important}
+.sq.chk{background:radial-gradient(circle,#ff4d4d 0%,#ff4d4d 30%,transparent 75%),var(--lt)}
+.sq.d.chk{background:radial-gradient(circle,#ff4d4d 0%,#ff4d4d 30%,transparent 75%),var(--dk)}
+.sq .dot{position:absolute;width:30%;height:30%;border-radius:50%;background:#0003}
+.sq .ring{position:absolute;inset:4%;border-radius:50%;border:5px solid #0003}
+.pc{position:relative;z-index:1;pointer-events:none}
+.pc.w{color:#fff;text-shadow:0 0 2px #000,0 0 2px #000,0 1px 1px #000}
+.pc.b{color:#1a1a1a;text-shadow:0 0 1px #fff8}
+.coord{position:absolute;font-size:10px;font-weight:700;opacity:.7;pointer-events:none}
+.sq.l .coord{color:var(--dk)}.sq.d .coord{color:var(--lt)}
+.coord.r{top:2px;left:3px}.coord.f{bottom:1px;right:3px}
+.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+button,select{background:var(--panel);color:var(--ink);border:1px solid #4a554c;border-radius:8px;padding:8px 12px;font:inherit;cursor:pointer}
+button:hover{border-color:var(--acc)}button:disabled{opacity:.4;cursor:default}
+.moves{background:var(--panel);border-radius:8px;padding:8px 12px;min-height:44px;max-height:110px;overflow:auto;color:var(--mut);font-size:14px}
+.moves b{color:var(--ink);font-weight:600}
+.promo{position:absolute;inset:0;background:#000a;display:none;align-items:center;justify-content:center;gap:10px;border-radius:6px;z-index:5}
+.promo.show{display:flex}
+.app{position:relative}
+.top{display:flex;align-items:center;gap:10px}
+.top h1{flex:1}
+.burger{width:42px;height:42px;padding:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px}
+.burger span{display:block;width:20px;height:2.5px;background:var(--ink);border-radius:2px}
+.chip{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--mut);text-align:right;line-height:1.2}
+.chip b{display:block;color:var(--ink);font-size:14px}
+.chip svg,.bot svg{display:block;border-radius:50%;flex:none}
+.menu{position:absolute;top:52px;left:0;right:0;z-index:20;background:var(--panel);border:1px solid #4a554c;border-radius:10px;padding:8px;box-shadow:0 10px 30px #000a;max-height:75vh;overflow:auto}
+.menu[hidden]{display:none}
+.menuTitle{font-weight:700;padding:4px 8px 8px;color:var(--acc)}
+.bot{display:flex;align-items:center;gap:12px;width:100%;text-align:left;margin:0 0 6px;padding:8px 10px;background:#232a25}
+.bot.on{border-color:var(--acc);background:#33402f}
+.bot .nm{font-weight:700}
+.bot .elo{color:var(--acc);font-weight:700;margin-left:6px;font-size:13px}
+.bot .ds{color:var(--mut);font-size:13px}
+.promo button{font-size:44px;padding:6px 14px;line-height:1.1}
+.promo .w{color:#fff;text-shadow:0 0 2px #000}.promo .b{color:#111;text-shadow:0 0 1px #fff}
+</style>
+<div class="app">
+  <div class="top">
+    <button id="menuBtn" class="burger" aria-label="Menu" aria-expanded="false"><span></span><span></span><span></span></button>
+    <h1>♞ Šachy</h1>
+    <div class="chip" id="chip"></div>
+  </div>
+  <div class="menu" id="menu" hidden>
+    <div class="menuTitle">Vyber soupeře</div>
+    <div id="botList"></div>
+  </div>
+  <div class="status" id="status" aria-live="polite"></div>
+  <div class="boardwrap">
+    <div class="board" id="board"></div>
+    <div class="promo" id="promo"></div>
+  </div>
+  <div class="bar">
+    <button id="newW">Hrát bílými</button>
+    <button id="newB">Hrát černými</button>
+    <button id="undo">↶ Zpět</button>
+    <input type="hidden" id="level" value="500">
+  </div>
+  <div class="moves" id="moves"></div>
+</div>
+
+<script>
+const GL={K:'♚',Q:'♛',R:'♜',B:'♝',N:'♞',P:'♟'};
+const VAL={P:100,N:320,B:330,R:500,Q:900,K:0};
+const PST={
+P:[[0,0,0,0,0,0,0,0],[50,50,50,50,50,50,50,50],[10,10,20,30,30,20,10,10],[5,5,10,25,25,10,5,5],[0,0,0,20,20,0,0,0],[5,-5,-10,0,0,-10,-5,5],[5,10,10,-20,-20,10,10,5],[0,0,0,0,0,0,0,0]],
+N:[[-50,-40,-30,-30,-30,-30,-40,-50],[-40,-20,0,0,0,0,-20,-40],[-30,0,10,15,15,10,0,-30],[-30,5,15,20,20,15,5,-30],[-30,0,15,20,20,15,0,-30],[-30,5,10,15,15,10,5,-30],[-40,-20,0,5,5,0,-20,-40],[-50,-40,-30,-30,-30,-30,-40,-50]],
+B:[[-20,-10,-10,-10,-10,-10,-10,-20],[-10,0,0,0,0,0,0,-10],[-10,0,5,10,10,5,0,-10],[-10,5,5,10,10,5,5,-10],[-10,0,10,10,10,10,0,-10],[-10,10,10,10,10,10,10,-10],[-10,5,0,0,0,0,5,-10],[-20,-10,-10,-10,-10,-10,-10,-20]],
+R:[[0,0,0,0,0,0,0,0],[5,10,10,10,10,10,10,5],[-5,0,0,0,0,0,0,-5],[-5,0,0,0,0,0,0,-5],[-5,0,0,0,0,0,0,-5],[-5,0,0,0,0,0,0,-5],[-5,0,0,0,0,0,0,-5],[0,0,0,5,5,0,0,0]],
+Q:[[-20,-10,-10,-5,-5,-10,-10,-20],[-10,0,0,0,0,0,0,-10],[-10,0,5,5,5,5,0,-10],[-5,0,5,5,5,5,0,-5],[0,0,5,5,5,5,0,-5],[-10,5,5,5,5,5,0,-10],[-10,0,5,0,0,0,0,-10],[-20,-10,-10,-5,-5,-10,-10,-20]],
+K:[[-30,-40,-40,-50,-50,-40,-40,-30],[-30,-40,-40,-50,-50,-40,-40,-30],[-30,-40,-40,-50,-50,-40,-40,-30],[-30,-40,-40,-50,-50,-40,-40,-30],[-20,-30,-30,-40,-40,-30,-30,-20],[-10,-20,-20,-20,-20,-20,-20,-10],[20,20,0,0,0,0,20,20],[20,30,10,0,0,10,30,20]]
+};
+const other=c=>c==='w'?'b':'w';
+const inb=(r,c)=>r>=0&&r<8&&c>=0&&c<8;
+
+function startState(){
+  const b=Array.from({length:8},()=>Array(8).fill(null));
+  const back=['R','N','B','Q','K','B','N','R'];
+  for(let c=0;c<8;c++){b[0][c]='b'+back[c];b[1][c]='bP';b[6][c]='wP';b[7][c]='w'+back[c];}
+  return {b,t:'w',c:{wK:1,wQ:1,bK:1,bQ:1},ep:null,hm:0};
+}
+function attacked(b,r,c,by){
+  const pd=by==='w'?1:-1; // white pawn sits one row below the target
+  for(const dc of[-1,1]){const pr=r+pd,pc=c+dc;if(inb(pr,pc)&&b[pr][pc]===by+'P')return true;}
+  for(const [dr,dc] of [[1,2],[2,1],[-1,2],[-2,1],[1,-2],[2,-1],[-1,-2],[-2,-1]]){const y=r+dr,x=c+dc;if(inb(y,x)&&b[y][x]===by+'N')return true;}
+  for(let dr=-1;dr<=1;dr++)for(let dc=-1;dc<=1;dc++){if(!dr&&!dc)continue;const y=r+dr,x=c+dc;if(inb(y,x)&&b[y][x]===by+'K')return true;}
+  for(const [dr,dc] of [[1,0],[-1,0],[0,1],[0,-1],[1,1],[1,-1],[-1,1],[-1,-1]]){
+    const diag=dr&&dc;let y=r+dr,x=c+dc;
+    while(inb(y,x)){const p=b[y][x];if(p){if(p[0]===by){const t=p[1];if(t==='Q'||(diag?t==='B':t==='R'))return true;}break;}y+=dr;x+=dc;}
+  }
+  return false;
+}
+function findKing(b,col){for(let r=0;r<8;r++)for(let c=0;c<8;c++)if(b[r][c]===col+'K')return[r,c];return null;}
+function inCheck(s,col){const k=findKing(s.b,col);return !k||attacked(s.b,k[0],k[1],other(col));}
+
+function pseudo(s){
+  const {b,t}=s,mv=[];
+  const add=(fr,fc,tr,tc,x)=>mv.push(Object.assign({fr,fc,tr,tc},x||{}));
+  for(let r=0;r<8;r++)for(let c=0;c<8;c++){
+    const p=b[r][c];if(!p||p[0]!==t)continue;const ty=p[1];
+    if(ty==='P'){
+      const d=t==='w'?-1:1,st=t==='w'?6:1,pr=t==='w'?0:7;
+      if(inb(r+d,c)&&!b[r+d][c]){
+        if(r+d===pr)for(const q of'QRBN')add(r,c,r+d,c,{promo:q});else add(r,c,r+d,c);
+        if(r===st&&!b[r+2*d][c])add(r,c,r+2*d,c,{dbl:1});
+      }
+      for(const dc of[-1,1]){const y=r+d,x=c+dc;if(!inb(y,x))continue;
+        if(b[y][x]&&b[y][x][0]!==t){if(y===pr)for(const q of'QRBN')add(r,c,y,x,{promo:q});else add(r,c,y,x);}
+        else if(s.ep&&s.ep[0]===y&&s.ep[1]===x)add(r,c,y,x,{ep:1});}
+    }else if(ty==='N'||ty==='K'){
+      const ds=ty==='N'?[[1,2],[2,1],[-1,2],[-2,1],[1,-2],[2,-1],[-1,-2],[-2,-1]]:[[1,0],[-1,0],[0,1],[0,-1],[1,1],[1,-1],[-1,1],[-1,-1]];
+      for(const [dr,dc] of ds){const y=r+dr,x=c+dc;if(inb(y,x)&&(!b[y][x]||b[y][x][0]!==t))add(r,c,y,x);}
+      if(ty==='K'){
+        const row=t==='w'?7:0;
+        if(r===row&&c===4&&!attacked(b,row,4,other(t))){
+          if(s.c[t+'K']&&!b[row][5]&&!b[row][6]&&b[row][7]===t+'R'&&!attacked(b,row,5,other(t))&&!attacked(b,row,6,other(t)))add(r,c,row,6,{castle:'K'});
+          if(s.c[t+'Q']&&!b[row][3]&&!b[row][2]&&!b[row][1]&&b[row][0]===t+'R'&&!attacked(b,row,3,other(t))&&!attacked(b,row,2,other(t)))add(r,c,row,2,{castle:'Q'});
+        }
+      }
+    }else{
+      const ds=[];if(ty!=='B')ds.push([1,0],[-1,0],[0,1],[0,-1]);if(ty!=='R')ds.push([1,1],[1,-1],[-1,1],[-1,-1]);
+      for(const [dr,dc] of ds){let y=r+dr,x=c+dc;while(inb(y,x)){if(b[y][x]){if(b[y][x][0]!==t)add(r,c,y,x);break;}add(r,c,y,x);y+=dr;x+=dc;}}
+    }
+  }
+  return mv;
+}
+function apply(s,m){
+  const b=s.b.map(r=>r.slice());const p=b[m.fr][m.fc];const cap=b[m.tr][m.tc];
+  const c=Object.assign({},s.c);
+  b[m.fr][m.fc]=null;b[m.tr][m.tc]=m.promo?s.t+m.promo:p;
+  if(m.ep)b[m.fr][m.tc]=null;
+  if(m.castle==='K'){b[m.tr][5]=b[m.tr][7];b[m.tr][7]=null;}
+  if(m.castle==='Q'){b[m.tr][3]=b[m.tr][0];b[m.tr][0]=null;}
+  if(p[1]==='K'){c[s.t+'K']=0;c[s.t+'Q']=0;}
+  const corner=(r,col)=>{if(r===7&&col===0)c.wQ=0;if(r===7&&col===7)c.wK=0;if(r===0&&col===0)c.bQ=0;if(r===0&&col===7)c.bK=0;};
+  corner(m.fr,m.fc);corner(m.tr,m.tc);
+  return {b,t:other(s.t),c,ep:m.dbl?[(m.fr+m.tr)/2,m.fc]:null,hm:(p[1]==='P'||cap||m.ep)?0:s.hm+1};
+}
+function legal(s){return pseudo(s).filter(m=>!inCheck(apply(s,m),s.t));}
+
+function evalS(s){
+  let sc=0;
+  for(let r=0;r<8;r++)for(let c=0;c<8;c++){const p=s.b[r][c];if(!p)continue;
+    const v=VAL[p[1]]+(p[0]==='w'?PST[p[1]][r][c]:PST[p[1]][7-r][c]);
+    sc+=p[0]==='w'?v:-v;}
+  return s.t==='w'?sc:-sc;
+}
+function order(s,ms){
+  return ms.map(m=>{const v=s.b[m.tr][m.tc];let k=0;
+    if(v)k=10*VAL[v[1]]-VAL[s.b[m.fr][m.fc][1]]/10;if(m.promo)k+=800;return [k,m];})
+    .sort((a,b)=>b[0]-a[0]).map(x=>x[1]);
+}
+function search(s,d,a,b){
+  const ms=legal(s);
+  if(!ms.length)return inCheck(s,s.t)?-100000-d:0;
+  if(d===0)return quiesce(s,a,b,3);
+  for(const m of order(s,ms)){const v=-search(apply(s,m),d-1,-b,-a);if(v>=b)return b;if(v>a)a=v;}
+  return a;
+}
+function quiesce(s,a,b,q){
+  const st=evalS(s);if(q===0||st>=b)return Math.max(st,a)>=b?b:st>a?st:a;
+  if(st>a)a=st;
+  const caps=order(s,legal(s).filter(m=>s.b[m.tr][m.tc]||m.ep));
+  for(const m of caps){const v=-quiesce(apply(s,m),-b,-a,q-1);if(v>=b)return b;if(v>a)a=v;}
+  return a;
+}
+// rnd = šance na zcela náhodný tah, noise = šum v hodnocení, depth 0 = jen materiál po tahu (bez hloubky)
+const BOTS={100:{rnd:1},200:{rnd:.7,noise:200,depth:0},300:{rnd:.45,noise:150,depth:0},400:{rnd:.25,noise:100,depth:0},500:{rnd:.1,noise:60,depth:0},1000:{rnd:0,noise:25,depth:2},1500:{rnd:0,noise:3,depth:3}};
+function bestMove(s,elo){
+  const cfg=BOTS[elo]||BOTS[500];
+  const all=legal(s);
+  if(Math.random()<cfg.rnd)return all[Math.floor(Math.random()*all.length)];
+  const ms=order(s,all);let best=[],bs=-Infinity;
+  for(const m of ms){
+    const ns=apply(s,m);
+    let v;
+    if(cfg.depth===0){
+      if(!legal(ns).length&&inCheck(ns,ns.t))v=100000;else v=-evalS(ns);
+    }else v=-search(ns,cfg.depth-1,-Infinity,Infinity);
+    v+=Math.random()*cfg.noise;
+    if(v>bs){bs=v;best=[m];}else if(v===bs)best.push(m);
+  }
+  return best[Math.floor(Math.random()*best.length)];
+}
+
+// ---- hra ----
+let S,hist,sans,lastMove,human,sel,busy,over,reps;
+const $=id=>document.getElementById(id);
+const key=s=>s.b.map(r=>r.map(p=>p||'-').join('')).join('/')+s.t+JSON.stringify(s.c)+(s.ep?s.ep.join(''):'');
+
+function newGame(color){
+  S=startState();hist=[];sans=[];lastMove=null;human=color;sel=null;busy=false;over=false;reps={};
+  reps[key(S)]=1;render();
+  if(S.t!==human)aiTurn();
+}
+function sanOf(s,m,ns){
+  const p=s.b[m.fr][m.fc];const cap=s.b[m.tr][m.tc]||m.ep;const sq=(r,c)=>'abcdefgh'[c]+(8-r);
+  let t;
+  if(m.castle)t=m.castle==='K'?'O-O':'O-O-O';
+  else{
+    t=p[1]==='P'?(cap?'abcdefgh'[m.fc]:''):p[1];
+    if(p[1]!=='P'){const amb=legal(s).filter(o=>o!==m&&o.tr===m.tr&&o.tc===m.tc&&s.b[o.fr][o.fc]===p);
+      if(amb.length){t+=amb.some(o=>o.fc===m.fc)?(amb.some(o=>o.fr===m.fr)?sq(m.fr,m.fc):8-m.fr):'abcdefgh'[m.fc];}}
+    t+=(cap?'x':'')+sq(m.tr,m.tc)+(m.promo?'='+m.promo:'');
+  }
+  const ml=legal(ns);
+  if(inCheck(ns,ns.t))t+=ml.length?'+':'#';
+  return t;
+}
+function play(m){
+  const ns=apply(S,m);
+  hist.push({S,lastMove,sans:sans.length});
+  sans.push(sanOf(S,m,ns));
+  S=ns;lastMove=m;sel=null;
+  const k=key(S);reps[k]=(reps[k]||0)+1;
+  render();
+}
+function result(){
+  const ms=legal(S);
+  if(!ms.length)return inCheck(S,S.t)?(S.t==='w'?'Mat! Vyhrály černé.':'Mat! Vyhrály bílé.'):'Pat – remíza.';
+  if(S.hm>=100)return 'Remíza – pravidlo 50 tahů.';
+  if(reps[key(S)]>=3)return 'Remíza – trojí opakování pozice.';
+  const ps=[];for(const r of S.b)for(const p of r)if(p&&p[1]!=='K')ps.push(p[1]);
+  if(!ps.length||(ps.length===1&&(ps[0]==='B'||ps[0]==='N')))return 'Remíza – nedostatek materiálu.';
+  return null;
+}
+function aiTurn(){
+  if(over)return;
+  busy=true;render();
+  setTimeout(()=>{
+    if(S.t===human||over){busy=false;render();return;}
+    const t0=Date.now();
+    const m=bestMove(S,+$('level').value);
+    const wait=Math.max(0,900+Math.random()*1100-(Date.now()-t0));
+    setTimeout(()=>{
+      busy=false;
+      if(over||S.t===human){render();return;}
+      if(m)play(m);
+    },wait);
+  },60);
+}
+function render(){
+  const res=result();over=!!res;
+  const bd=$('board');bd.innerHTML='';
+  const flip=human==='b';
+  const targets=sel?legal(S).filter(m=>m.fr===sel[0]&&m.fc===sel[1]):[];
+  const kingChk=inCheck(S,S.t)?findKing(S.b,S.t):null;
+  for(let i=0;i<8;i++)for(let j=0;j<8;j++){
+    const r=flip?7-i:i,c=flip?7-j:j;
+    const d=document.createElement('div');
+    d.className='sq '+((r+c)%2?'d':'l');
+    if(lastMove&&((lastMove.fr===r&&lastMove.fc===c)||(lastMove.tr===r&&lastMove.tc===c)))d.classList.add('last');
+    if(sel&&sel[0]===r&&sel[1]===c)d.classList.add('sel');
+    if(kingChk&&kingChk[0]===r&&kingChk[1]===c)d.classList.add('chk');
+    if(j===0){const e=document.createElement('span');e.className='coord r';e.textContent=8-r;d.appendChild(e);}
+    if(i===7){const e=document.createElement('span');e.className='coord f';e.textContent='abcdefgh'[c];d.appendChild(e);}
+    const t=targets.find(m=>m.tr===r&&m.tc===c);
+    if(t){const e=document.createElement('div');e.className=S.b[r][c]||t.ep?'ring':'dot';d.appendChild(e);}
+    const p=S.b[r][c];
+    if(p){const e=document.createElement('span');e.className='pc '+p[0];e.textContent=GL[p[1]]+'\uFE0E';d.appendChild(e);}
+    d.onclick=()=>click(r,c);
+    bd.appendChild(d);
+  }
+  $('status').textContent=res?res:busy?'Počítač přemýšlí…':(S.t===human?'Jsi na tahu'+(inCheck(S,S.t)?' – šach!':''):'Táhne počítač');
+  let h='';for(let i=0;i<sans.length;i+=2)h+=`<b>${i/2+1}.</b> ${sans[i]} ${sans[i+1]||''}&nbsp; `;
+  const mv=$('moves');mv.innerHTML=h||'Zatím žádné tahy.';mv.scrollTop=mv.scrollHeight;
+  $('undo').disabled=busy||hist.length===0;
+}
+function click(r,c){
+  if(busy||over||S.t!==human)return;
+  const ms=legal(S);
+  if(sel){
+    const cand=ms.filter(m=>m.fr===sel[0]&&m.fc===sel[1]&&m.tr===r&&m.tc===c);
+    if(cand.length){
+      if(cand[0].promo){askPromo(cand);return;}
+      play(cand[0]);afterHuman();return;
+    }
+  }
+  const p=S.b[r][c];
+  sel=(p&&p[0]===human&&ms.some(m=>m.fr===r&&m.fc===c))?[r,c]:null;
+  render();
+}
+function askPromo(cand){
+  const pr=$('promo');pr.innerHTML='';
+  for(const q of['Q','R','B','N']){
+    const b=document.createElement('button');b.className=human;b.textContent=GL[q]+'\uFE0E';b.setAttribute('aria-label',q);
+    b.onclick=()=>{pr.classList.remove('show');play(cand.find(m=>m.promo===q));afterHuman();};
+    pr.appendChild(b);
+  }
+  pr.classList.add('show');
+}
+function afterHuman(){if(!over&&S.t!==human)aiTurn();}
+$('newW').onclick=()=>newGame('w');
+$('newB').onclick=()=>newGame('b');
+$('undo').onclick=()=>{
+  if(busy||!hist.length)return;
+  let h=hist.pop();
+  if(h.S.t!==human&&hist.length)h=hist.pop();
+  S=h.S;lastMove=h.lastMove;sans.length=h.sans;sel=null;
+  reps={};reps[key(S)]=1;render();
+};
+// ---- soupeři ----
+const BOT_LIST=[
+ {elo:100,name:'Pepa Náhoda',ds:'Táhne úplně náhodně.',col:'#8d99a6',kind:0},
+ {elo:200,name:'Kuba Nešika',ds:'Skoro pořád zmatkuje.',col:'#d98b5f',kind:1},
+ {elo:300,name:'Rozárka',ds:'Občas zahlédne braní.',col:'#d47fa6',kind:2},
+ {elo:400,name:'Tomáš Střelec',ds:'Rád bere figurky, ale chybuje.',col:'#c9b04a',kind:3},
+ {elo:500,name:'Bára Taktik',ds:'Pozor dává jen málokdy.',col:'#5fb0a0',kind:4},
+ {elo:1000,name:'Mistr Věžan',ds:'Počítá dva tahy dopředu.',col:'#6f8fd6',kind:5},
+ {elo:1500,name:'Profesor Ladislav',ds:'Počítá tři tahy dopředu.',col:'#9a7fd6',kind:6}
+];
+function avatar(b,sz){
+  const k=b.kind,ac='#ffd24a',ink='#22302a';
+  let eyes='',mouth='',extra='';
+  const eye=(r)=>`<circle cx="25" cy="31" r="${r}" fill="${ink}"/><circle cx="39" cy="31" r="${r}" fill="${ink}"/>`;
+  if(k===0){eyes=`<circle cx="24" cy="30" r="4" fill="#fff" stroke="${ink}" stroke-width="1.5"/><circle cx="40" cy="32" r="4" fill="#fff" stroke="${ink}" stroke-width="1.5"/><circle cx="25" cy="31" r="1.6" fill="${ink}"/><circle cx="39" cy="31" r="1.6" fill="${ink}"/>`;mouth=`<path d="M25 43 q3 -4 6 0 t6 0" stroke="${ink}" stroke-width="2" fill="none"/>`;}
+  else if(k===1){eyes=eye(3.5);mouth=`<circle cx="32" cy="43" r="3" fill="${ink}"/>`;extra=`<path d="M17 18 l8 -6 l6 6 z" fill="#e05a5a"/>`;}
+  else if(k===2){eyes=eye(3);mouth=`<path d="M25 41 q7 7 14 0" stroke="${ink}" stroke-width="2" fill="none"/>`;extra=`<circle cx="20" cy="37" r="2.5" fill="#f5a3b8"/><circle cx="44" cy="37" r="2.5" fill="#f5a3b8"/><path d="M26 14 l6 -6 l6 6 l-6 2 z" fill="#f5a3b8"/>`;}
+  else if(k===3){eyes=eye(3);mouth=`<path d="M24 41 h16" stroke="${ink}" stroke-width="2.5"/>`;extra=`<path d="M18 26 l9 2 M46 26 l-9 2" stroke="${ink}" stroke-width="2.5"/><rect x="14" y="17" width="36" height="5" rx="2" fill="#b0372f"/>`;}
+  else if(k===4){eyes=eye(2.6);mouth=`<path d="M25 41 q7 6 14 0" stroke="${ink}" stroke-width="2" fill="none"/>`;extra=`<circle cx="25" cy="31" r="6" fill="none" stroke="${ink}" stroke-width="1.8"/><circle cx="39" cy="31" r="6" fill="none" stroke="${ink}" stroke-width="1.8"/><path d="M31 31 h2" stroke="${ink}" stroke-width="1.8"/>`;}
+  else if(k===5){eyes=eye(2.6);mouth=`<path d="M25 42 q7 4 14 0" stroke="${ink}" stroke-width="2" fill="none"/>`;extra=`<path d="M16 17 v-7 h6 v3 h4 v-3 h6 v3 h4 v-3 h6 v7 z" fill="#cfd6e6" stroke="${ink}" stroke-width="1"/>`;}
+  else{eyes=eye(2.4);mouth=`<path d="M26 42 q6 4 12 0" stroke="${ink}" stroke-width="2" fill="none"/>`;extra=`<path d="M20 15 l4 -9 l8 6 l8 -6 l4 9 z" fill="${ac}" stroke="#a07d12" stroke-width="1"/><circle cx="39" cy="31" r="6" fill="none" stroke="${ink}" stroke-width="1.8"/><path d="M45 31 q3 6 1 14" stroke="${ink}" stroke-width="1.2" fill="none"/>`;}
+  const ant=(k===1||k===2||k===5||k===6)?'':`<path d="M32 16 v-8" stroke="${ink}" stroke-width="2"/><circle cx="32" cy="7" r="3" fill="${ac}"/>`;
+  return `<svg width="${sz}" height="${sz}" viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="32" r="32" fill="${b.col}"/>${ant}<rect x="14" y="16" width="36" height="34" rx="9" fill="#f1f3ee" stroke="${ink}" stroke-width="2"/>${eyes}${mouth}${extra}<rect x="22" y="50" width="20" height="8" rx="3" fill="#cfd6cb" stroke="${ink}" stroke-width="1.5"/></svg>`;
+}
+function setBot(elo){
+  const b=BOT_LIST.find(x=>x.elo===elo)||BOT_LIST[4];
+  $('level').value=b.elo;
+  $('chip').innerHTML=avatar(b,36)+`<div><b>${b.name}</b>${b.elo} ELO</div>`;
+  document.querySelectorAll('.bot').forEach(e=>e.classList.toggle('on',+e.dataset.elo===b.elo));
+}
+function buildMenu(){
+  const l=$('botList');l.innerHTML='';
+  for(const b of BOT_LIST){
+    const e=document.createElement('button');e.className='bot';e.dataset.elo=b.elo;
+    e.innerHTML=avatar(b,52)+`<div><div class="nm">${b.name}<span class="elo">${b.elo} ELO</span></div><div class="ds">${b.ds}</div></div>`;
+    e.onclick=()=>{setBot(b.elo);toggleMenu(false);};
+    l.appendChild(e);
+  }
+}
+function toggleMenu(show){
+  const m=$('menu');show=show===undefined?m.hidden:show;
+  m.hidden=!show;$('menuBtn').setAttribute('aria-expanded',show);
+}
+$('menuBtn').onclick=()=>toggleMenu();
+buildMenu();setBot(500);
+newGame('w');
+</script>
+</body>
+</html>
